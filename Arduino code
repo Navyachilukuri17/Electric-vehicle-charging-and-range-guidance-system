@@ -1,0 +1,126 @@
+#define BLYNK_TEMPLATE_ID "TMPL3hYwY049M"
+#define BLYNK_TEMPLATE_NAME "battery"
+#define BLYNK_AUTH_TOKEN "j5qb5wguUE2eOcap7aFx4p1TxKdPDlOv"
+
+#ifdef ESP32
+  #include <WiFi.h>
+  #include <BlynkSimpleEsp32.h>
+#else
+  #include <ESP8266WiFi.h>
+  #include <BlynkSimpleEsp8266.h>
+#endif
+
+#define BLYNK_PRINT Serial
+
+char auth[] = BLYNK_AUTH_TOKEN;  
+char ssid[] = "project01";       // WiFi name
+char pass[] = "project01";       // WiFi password
+
+WidgetLED indicator(V0);
+
+#define ANALOG_IN_PIN A0
+float adc_voltage = 0.0;
+float in_voltage = 0.0;
+float R1 = 30000.0;  // 30k ohm
+float R2 = 7500.0;   // 7.5k ohm
+float ref_voltage = 3.3;
+int adc_value = 0;
+
+#include "DHT.h"
+#define DHTPIN D5
+#define DHTTYPE DHT11
+DHT dht(DHTPIN, DHTTYPE);
+
+float h, t, f;
+int i = 1;
+int j = 1;
+
+BlynkTimer timer;
+
+// ------------------- Voltage Reading -------------------
+void volt_loop() {
+  adc_value = analogRead(ANALOG_IN_PIN);
+
+  #ifdef ESP32
+    adc_voltage  = (adc_value * ref_voltage) / 4095.0;
+  #else
+    adc_voltage  = (adc_value * ref_voltage) / 1023.0;
+  #endif
+
+  in_voltage = adc_voltage * (R1 + R2) / R2;
+  Serial.print("Input Voltage = ");
+  Serial.println(in_voltage, 2);
+
+  Blynk.virtualWrite(V1, in_voltage);
+
+  if (in_voltage <= 2) {
+    if (i == 1) {
+      i = 0;
+      Serial.println("ALERT SENT: battery_alert");
+      Blynk.logEvent("battery_alert");
+    }
+  } else {
+    i = 1;
+  }
+}
+
+// ------------------- DHT Data -------------------
+void dht_data() {
+  h = dht.readHumidity();
+  t = dht.readTemperature();
+  f = dht.readTemperature(true);
+
+  if (isnan(h) || isnan(t)) {
+    Serial.println("Failed to read from DHT sensor!");
+    return;
+  }
+
+  Serial.print("Humidity: ");
+  Serial.print(h);
+  Serial.print("%  Temperature: ");
+  Serial.print(t);
+  Serial.println("°C");
+
+  Blynk.virtualWrite(V2, t);
+  Blynk.virtualWrite(V3, h);
+
+  if (t >= 30) {
+    if (j == 1) {
+      j = 0;
+      Serial.println("ALERT SENT: temperature_alert");
+      Blynk.logEvent("temperature_alert");
+    }
+  } else {
+    j = 1;
+  }
+}
+
+// ------------------- LED Blinking -------------------
+void blink_led() {
+  digitalWrite(D0, LOW);
+  indicator.on();
+  delay(100);
+  digitalWrite(D0, HIGH);
+  indicator.off();
+}
+
+// ------------------- Setup -------------------
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(D0, OUTPUT);
+  digitalWrite(D0, LOW);
+
+  Blynk.begin(auth, ssid, pass);
+  dht.begin();
+
+  timer.setInterval(2000L, volt_loop);  // Run every 2 sec
+  timer.setInterval(3000L, dht_data);   // Run every 3 sec
+  timer.setInterval(1000L, blink_led);  // Run every 1 sec
+}
+
+// ------------------- Loop -------------------
+void loop() {
+  Blynk.run();
+  timer.run();
+}
